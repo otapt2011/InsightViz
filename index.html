@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InsightViz – Data Visualization App</title>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- sql.js CDN for in-browser SQLite -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+    <style>
+        /* ---------- RESET & BASE ---------- */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: #2d3436;
+            background: #f8f9fa;
+            transition: opacity 0.3s ease;
+        }
+        html { scroll-behavior: smooth; }
+
+        /* ---------- SECTIONS (animated fade-in) ---------- */
+        section {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 4rem 10%;
+        }
+        section.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* ---------- STICKY NAV ---------- */
+        nav {
+            position: fixed;
+            top: 0; left: 0; width: 100%;
+            padding: 1.2rem 10%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255,255,255,0.95);
+            backdrop-filter: blur(4px);
+            z-index: 100;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        nav .brand { font-weight: 800; font-size: 1.4rem; letter-spacing: 1px; color: #0984e3; }
+        nav .links a {
+            margin-left: 2rem;
+            text-decoration: none;
+            color: #2d3436;
+            font-weight: 500;
+            transition: color 0.2s;
+        }
+        nav .links a:hover { color: #0984e3; }
+        #lang-switch, #auth-btn {
+            margin-left: 2rem;
+            background: none;
+            border: 2px solid #0984e3;
+            color: #0984e3;
+            padding: 0.4rem 1rem;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+        #lang-switch:hover, #auth-btn:hover {
+            background: #0984e3;
+            color: white;
+        }
+
+        /* ---------- HERO ---------- */
+        .hero {
+            background: linear-gradient(135deg, #0984e3 0%, #6c5ce7 100%);
+            color: white;
+            align-items: center;
+            text-align: center;
+            padding-top: 6rem;
+        }
+        .hero h1 { font-size: clamp(2.5rem, 5vw, 4rem); margin-bottom: 1rem; }
+        .hero p { font-size: 1.2rem; max-width: 600px; opacity: 0.9; }
+        .hero .cta {
+            margin-top: 2rem;
+            display: inline-block;
+            padding: 1rem 2.5rem;
+            background: #fab1a0;
+            color: #2d3436;
+            font-weight: 700;
+            border-radius: 50px;
+            text-decoration: none;
+            transition: transform 0.2s;
+        }
+        .hero .cta:hover { transform: scale(1.05); }
+
+        /* ---------- SERVICES ---------- */
+        #services { background: white; }
+        #services h2 { font-size: 2rem; margin-bottom: 1rem; }
+        .services-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 2rem;
+            margin-top: 2rem;
+        }
+        .service-card {
+            background: #f8f9fa;
+            padding: 2rem;
+            border-radius: 16px;
+            transition: all 0.3s ease;
+            border: 1px solid #e9ecef;
+        }
+        .service-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 12px 24px rgba(0,0,0,0.1);
+        }
+        .service-card h3 { font-size: 1.3rem; margin-bottom: 0.5rem; }
+        .service-card p { line-height: 1.6; color: #636e72; }
+
+        /* ---------- DASHBOARD (hidden when not logged in) ---------- */
+        #dashboard {
+            background: #f4f7f6;
+            padding-top: 6rem;
+        }
+        #dashboard h2 { font-size: 2rem; margin-bottom: 1.5rem; }
+        .app-container {
+            background: white;
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+        }
+        .upload-area {
+            border: 2px dashed #0984e3;
+            padding: 3rem;
+            text-align: center;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-bottom: 2rem;
+        }
+        .upload-area:hover { background: #e8f0fe; }
+        .upload-area p { font-size: 1.1rem; color: #636e72; }
+
+        #analysis-output {
+            display: none;
+            margin-bottom: 2rem;
+            padding: 1rem;
+            background: #f1f2f6;
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        #analysis-output h3 { margin-bottom: 0.5rem; }
+        .stats {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .stat-item {
+            padding: 0.5rem 1rem;
+            background: white;
+            border-radius: 8px;
+            flex: 1 1 120px;
+            text-align: center;
+        }
+        canvas { max-width: 100%; height: 400px !important; margin-top: 1rem; }
+
+        /* ---------- SPINNER ---------- */
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #0984e3;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* ---------- LOGIN MODAL ---------- */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 200;
+            justify-content: center;
+            align-items: center;
+        }
+        .modal {
+            background: white;
+            padding: 2rem;
+            border-radius: 16px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+        }
+        .modal h2 { margin-bottom: 1rem; text-align: center; }
+        .modal input {
+            width: 100%;
+            padding: 0.8rem;
+            margin-bottom: 1rem;
+            border: 1px solid #dfe6e9;
+            border-radius: 8px;
+        }
+        .modal button {
+            width: 100%;
+            padding: 0.8rem;
+            background: #0984e3;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-bottom: 0.5rem;
+        }
+        .modal .switch-link {
+            text-align: center;
+            cursor: pointer;
+            color: #0984e3;
+            text-decoration: underline;
+        }
+        .modal .close-modal {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+
+        /* ---------- SAVED DATASETS SECTION ---------- */
+        .dataset-buttons {
+            display: flex;
+            gap: 1rem;
+            margin: 1rem 0;
+            flex-wrap: wrap;
+        }
+        .dataset-buttons button {
+            background: #f1f2f6;
+            border: 1px solid #b2bec3;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .dataset-buttons button:hover {
+            background: #dfe6e9;
+            border-color: #0984e3;
+        }
+
+        /* ---------- FOOTER ---------- */
+        footer {
+            text-align: center;
+            padding: 2rem;
+            background: #2d3436;
+            color: #dfe6e9;
+        }
+        footer a { color: #74b9ff; text-decoration: none; }
+
+        /* ---------- RESPONSIVE ---------- */
+        @media (max-width: 768px) {
+            section { padding: 4rem 5%; }
+            nav { padding: 1rem 5%; }
+            .hero h1 { font-size: 2rem; }
+            .upload-area { padding: 2rem; }
+            .modal { width: 95%; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Navigation -->
+    <nav>
+        <span class="brand">INSIGHTVIZ</span>
+        <div class="links">
+            <a href="#services" data-i18n="navServices">Services</a>
+            <a href="#dashboard" data-i18n="navDashboard">Dashboard</a>
+            <button id="lang-switch">EN</button>
+            <button id="auth-btn" data-i18n="loginBtn">Login</button>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero" id="home">
+        <h1 data-i18n="heroTitle">Data, Clearly Visualized.</h1>
+        <p data-i18n="heroDesc">Transform raw data into actionable intelligence – upload a JSON file and see instant analysis.</p>
+        <a href="#dashboard" class="cta" data-i18n="tryApp">Try the App</a>
+    </section>
+
+    <!-- Services Section -->
+    <section id="services">
+        <h2 data-i18n="servicesTitle">Our Services</h2>
+        <div class="services-grid">
+            <div class="service-card">
+                <h3 data-i18n="service1Title">Business Intelligence</h3>
+                <p data-i18n="service1Desc">Scalable dashboards and real-time reporting using PowerBI, Tableau, and D3.js.</p>
+            </div>
+            <div class="service-card">
+                <h3 data-i18n="service2Title">Predictive Analytics</h3>
+                <p data-i18n="service2Desc">Leverage statistical models like $y = mx + b$ to forecast trends and optimize decisions.</p>
+            </div>
+            <div class="service-card">
+                <h3 data-i18n="service3Title">Data Engineering</h3>
+                <p data-i18n="service3Desc">Clean pipelines, ETL processes, and database optimization for reliable insights.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- Dashboard / App Section (hidden until login) -->
+    <section id="dashboard">
+        <h2 data-i18n="dashboardTitle">Interactive Data App</h2>
+        <div class="app-container" id="auth-required" style="display:none;">
+            <!-- File Upload -->
+            <div class="upload-area" id="drop-zone">
+                <p data-i18n="uploadPrompt">Drop your JSON file here or click to select</p>
+                <input type="file" id="fileInput" accept=".json" style="display:none">
+            </div>
+
+            <!-- Save and Load datasets -->
+            <div class="dataset-buttons">
+                <button id="saveDatasetBtn" data-i18n="saveDataset">Save Current Dataset</button>
+                <div>
+                    <label for="loadDatasetSelect" data-i18n="loadDataset">Load saved:</label>
+                    <select id="loadDatasetSelect" style="margin-left:0.5rem;">
+                        <option value="">--</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Analysis Results -->
+            <div id="analysis-output">
+                <h3 data-i18n="analysisTitle">Analysis Summary</h3>
+                <div class="stats" id="stats-container"></div>
+            </div>
+
+            <!-- Loading Spinner -->
+            <div id="loadingSpinner" style="display:none; text-align:center;">
+                <div class="spinner"></div>
+            </div>
+
+            <!-- Chart Canvas -->
+            <canvas id="vizChart"></canvas>
+        </div>
+        <div id="login-required-msg" style="text-align:center; padding:2rem;" data-i18n="loginRequired">
+            Please log in to access the dashboard.
+        </div>
+    </section>
+
+    <!-- Login/Register Modal -->
+    <div class="modal-overlay" id="authModal">
+        <div class="modal">
+            <button class="close-modal" id="closeModal">&times;</button>
+            <div id="login-form">
+                <h2 data-i18n="loginTitle">Login</h2>
+                <input type="text" id="loginUsername" placeholder="Username" data-i18n="usernamePlaceholder">
+                <input type="password" id="loginPassword" placeholder="Password" data-i18n="passwordPlaceholder">
+                <button id="loginSubmit" data-i18n="loginBtn">Login</button>
+                <p class="switch-link" id="showRegister" data-i18n="switchToRegister">Don't have an account? Register</p>
+            </div>
+            <div id="register-form" style="display:none;">
+                <h2 data-i18n="registerTitle">Register</h2>
+                <input type="text" id="regUsername" placeholder="Username" data-i18n="usernamePlaceholder">
+                <input type="password" id="regPassword" placeholder="Password" data-i18n="passwordPlaceholder">
+                <button id="registerSubmit" data-i18n="registerBtn">Register</button>
+                <p class="switch-link" id="showLogin" data-i18n="switchToLogin">Already have an account? Login</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer>
+        <p data-i18n="footerText">&copy; 2023 InsightViz Data Services | <a href="mailto:hello@insightviz.com">Contact</a></p>
+    </footer>
+
+    <script>
+        /* ========== TRANSLATIONS ========== */
+        const translations = {
+            en: {
+                heroTitle: "Data, Clearly Visualized.",
+                heroDesc: "Transform raw data into actionable intelligence – upload a JSON file and see instant analysis.",
+                tryApp: "Try the App",
+                navServices: "Services",
+                navDashboard: "Dashboard",
+                loginBtn: "Login",
+                servicesTitle: "Our Services",
+                service1Title: "Business Intelligence",
+                service1Desc: "Scalable dashboards and real-time reporting using PowerBI, Tableau, and D3.js.",
+                service2Title: "Predictive Analytics",
+                service2Desc: "Leverage statistical models like $y = mx + b$ to forecast trends and optimize decisions.",
+                service3Title: "Data Engineering",
+                service3Desc: "Clean pipelines, ETL processes, and database optimization for reliable insights.",
+                dashboardTitle: "Interactive Data App",
+                uploadPrompt: "Drop your JSON file here or click to select",
+                saveDataset: "Save Current Dataset",
+                loadDataset: "Load saved:",
+                analysisTitle: "Analysis Summary",
+                loginRequired: "Please log in to access the dashboard.",
+                loginTitle: "Login",
+                registerTitle: "Register",
+                usernamePlaceholder: "Username",
+                passwordPlaceholder: "Password",
+                registerBtn: "Register",
+                switchToRegister: "Don't have an account? Register",
+                switchToLogin: "Already have an account? Login",
+                footerText: "© 2023 InsightViz Data Services | Contact",
+                countLabel: "Count",
+                sumLabel: "Sum",
+                meanLabel: "Mean",
+                medianLabel: "Median",
+                minLabel: "Min",
+                maxLabel: "Max"
+            },
+            es: {
+                heroTitle: "Datos, Claramente Visualizados.",
+                heroDesc: "Transforme datos brutos en inteligencia accionable – cargue un archivo JSON y vea análisis instantáneo.",
+                tryApp: "Prueba la App",
+                navServices: "Servicios",
+                navDashboard: "Panel",
+                loginBtn: "Iniciar sesión",
+                servicesTitle: "Nuestros Servicios",
+                service1Title: "Inteligencia de Negocios",
+                service1Desc: "Tableros escalables e informes en tiempo real con PowerBI, Tableau y D3.js.",
+                service2Title: "Analítica Predictiva",
+                service2Desc: "Aproveche modelos estadísticos como $y = mx + b$ para pronosticar tendencias y optimizar decisiones.",
+                service3Title: "Ingeniería de Datos",
+                service3Desc: "Pipelines limpios, procesos ETL y optimización de bases de datos para obtener información confiable.",
+                dashboardTitle: "Aplicación Interactiva de Datos",
+                uploadPrompt: "Suelte su archivo JSON aquí o haga clic para seleccionar",
+                saveDataset: "Guardar conjunto de datos actual",
+                loadDataset: "Cargar guardado:",
+                analysisTitle: "Resumen del Análisis",
+                loginRequired: "Inicie sesión para acceder al panel.",
+                loginTitle: "Iniciar sesión",
+                registerTitle: "Registro",
+                usernamePlaceholder: "Nombre de usuario",
+                passwordPlaceholder: "Contraseña",
+                registerBtn: "Registrarse",
+                switchToRegister: "¿No tienes cuenta? Regístrate",
+                switchToLogin: "¿Ya tienes cuenta? Inicia sesión",
+                footerText: "© 2023 InsightViz Data Services | Contacto",
+                countLabel: "Conteo",
+                sumLabel: "Suma",
+                meanLabel: "Media",
+                medianLabel: "Mediana",
+                minLabel: "Mín",
+                maxLabel: "Máx"
+            }
+        };
+
+        let currentLang = localStorage.getItem('lang') || 'en';
+
+        function translatePage() {
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                if (translations[currentLang] && translations[currentLang][key]) {
+                    if (el.tagName === 'INPUT' && el.placeholder !== undefined) {
+                        el.placeholder = translations[currentLang][key];
+                    } else {
+                        el.textContent = translations[currentLang][key];
+                    }
+                }
+            });
+            document.getElementById('lang-switch').textContent = currentLang.toUpperCase();
+        }
+
+        document.getElementById('lang-switch').addEventListener('click', () => {
+            currentLang = currentLang === 'en' ? 'es' : 'en';
+            localStorage.setItem('lang', currentLang);
+            translatePage();
+            // Re-run any dynamic translations (like stats) if visible
+            if (window.lastData) showStats(window.lastData);
+        });
+
+        translatePage();
+
+        /* ========== DATABASE INIT (sql.js) ========== */
+        let db; // SQLite database instance
+
+        async function initDatabase() {
+            const SQL = await initSqlJs({
+                locateFile: file => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/${file}`
+            });
+
+            const saved = localStorage.getItem('insightviz_db');
+            if (saved) {
+                const arr = Uint8Array.from(atob(saved), c => c.charCodeAt(0));
+                db = new SQL.Database(arr);
+            } else {
+                db = new SQL.Database();
+            }
+
+            db.run(`
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE,
+                    password TEXT
+                );
+                CREATE TABLE IF NOT EXISTS datasets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER,
+                    name TEXT,
+                    data TEXT,
+                    created_at TEXT DEFAULT (datetime('now')),
+                    FOREIGN KEY(user_id) REFERENCES users(id)
+                );
+            `);
+            saveDB();
+        }
+
+        function saveDB() {
+            const data = db.export();
+            const base64 = btoa(String.fromCharCode(...new Uint8Array(data)));
+            localStorage.setItem('insightviz_db', base64);
+        }
+
+        /* ========== USER AUTHENTICATION ========== */
+        let currentUser = JSON.parse(localStorage.getItem('current_user') || 'null');
+
+        function login(username, password) {
+            const stmt = db.prepare('SELECT id, password FROM users WHERE username = ?');
+            stmt.bind([username]);
+            if (stmt.step()) {
+                const row = stmt.getAsObject();
+                if (row.password === password) {
+                    currentUser = { id: row.id, username };
+                    localStorage.setItem('current_user', JSON.stringify(currentUser));
+                    updateAuthUI();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function register(username, password) {
+            try {
+                db.run('INSERT INTO users (username, password) VALUES (?, ?)', [username, password]);
+                saveDB();
+                // Auto-login after registration
+                const userId = db.exec('SELECT last_insert_rowid()')[0].values[0][0];
+                currentUser = { id: userId, username };
+                localStorage.setItem('current_user', JSON.stringify(currentUser));
+                updateAuthUI();
+                return true;
+            } catch (e) {
+                if (e.message.includes('UNIQUE')) {
+                    alert(translations[currentLang].usernameTaken || 'Username already exists');
+                }
+                return false;
+            }
+        }
+
+        function logout() {
+            currentUser = null;
+            localStorage.removeItem('current_user');
+            updateAuthUI();
+            // Clear chart and stats
+            document.getElementById('analysis-output').style.display = 'none';
+            document.getElementById('stats-container').innerHTML = '';
+            if (chartInstance) chartInstance.destroy();
+        }
+
+        function updateAuthUI() {
+            const authBtn = document.getElementById('auth-btn');
+            const dashboardSection = document.getElementById('dashboard');
+            const authRequiredDiv = document.getElementById('auth-required');
+            const loginMsg = document.getElementById('login-required-msg');
+
+            if (currentUser) {
+                authBtn.textContent = currentLang === 'en' ? `Logout (${currentUser.username})` : `Salir (${currentUser.username})`;
+                authBtn.onclick = logout;
+                authRequiredDiv.style.display = 'block';
+                loginMsg.style.display = 'none';
+                // Load saved datasets for this user
+                loadUserDatasets();
+            } else {
+                authBtn.textContent = translations[currentLang].loginBtn || 'Login';
+                authBtn.onclick = () => document.getElementById('authModal').style.display = 'flex';
+                authRequiredDiv.style.display = 'none';
+                loginMsg.style.display = 'block';
+            }
+        }
+
+        /* ========== DATASET PERSISTENCE ========== */
+        function saveCurrentDataset() {
+            if (!currentUser) return alert('Please log in first');
+            if (!window.lastData) return alert('No data loaded');
+            const name = prompt(translations[currentLang].enterDatasetName || 'Enter dataset name:');
+            if (!name) return;
+            db.run('INSERT INTO datasets (user_id, name, data) VALUES (?, ?, ?)', [
+                currentUser.id,
+                name,
+                JSON.stringify(window.lastData)
+            ]);
+            saveDB();
+            loadUserDatasets();
+        }
+
+        function loadDatasetById(id) {
+            const stmt = db.prepare('SELECT data FROM datasets WHERE id = ? AND user_id = ?');
+            stmt.bind([id, currentUser.id]);
+            if (stmt.step()) {
+                const row = stmt.getAsObject();
+                const data = JSON.parse(row.data);
+                analyzeAndRender(data);
+            }
+        }
+
+        function loadUserDatasets() {
+            if (!currentUser) return;
+            const selectEl = document.getElementById('loadDatasetSelect');
+            selectEl.innerHTML = '<option value="">--</option>';
+            const stmt = db.prepare('SELECT id, name FROM datasets WHERE user_id = ? ORDER BY created_at DESC');
+            stmt.bind([currentUser.id]);
+            while (stmt.step()) {
+                const row = stmt.getAsObject();
+                const opt = document.createElement('option');
+                opt.value = row.id;
+                opt.textContent = row.name;
+                selectEl.appendChild(opt);
+            }
+        }
+
+        document.getElementById('loadDatasetSelect').addEventListener('change', function() {
+            if (this.value) loadDatasetById(this.value);
+        });
+
+        document.getElementById('saveDatasetBtn').addEventListener('click', saveCurrentDataset);
+
+        /* ========== FILE UPLOAD & ANALYSIS ========== */
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('fileInput');
+        const analysisOutput = document.getElementById('analysis-output');
+        const statsContainer = document.getElementById('stats-container');
+        const loadingSpinner = document.getElementById('loadingSpinner');
+        let chartInstance = null;
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files[0]) handleFile(e.target.files[0]);
+        });
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.style.background = '#e8f0fe';
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.style.background = '');
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.style.background = '';
+            if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        });
+
+        function handleFile(file) {
+            loadingSpinner.style.display = 'block';
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const rawData = JSON.parse(event.target.result);
+                    if (!Array.isArray(rawData) || rawData.length === 0) {
+                        alert(translations[currentLang].invalidJSON || 'Invalid JSON. Must be an array of {label, value} objects.');
+                        loadingSpinner.style.display = 'none';
+                        return;
+                    }
+                    window.lastData = rawData; // store for saving
+                    analyzeAndRender(rawData);
+                } catch (e) {
+                    alert('Error parsing JSON: ' + e.message);
+                }
+                loadingSpinner.style.display = 'none';
+            };
+            reader.readAsText(file);
+        }
+
+        function analyzeAndRender(data) {
+            const values = data.map(item => Number(item.value)).filter(v => !isNaN(v));
+            const labels = data.map(item => String(item.label));
+
+            if (values.length === 0) {
+                alert('No numeric values found');
+                return;
+            }
+
+            const n = values.length;
+            const sum = values.reduce((a,b) => a + b, 0);
+            const mean = sum / n;
+            const sorted = [...values].sort((a,b) => a - b);
+            const median = n % 2 === 0 ? (sorted[n/2 -1] + sorted[n/2]) / 2 : sorted[Math.floor(n/2)];
+            const min = sorted[0];
+            const max = sorted[n-1];
+
+            showStats({ n, sum, mean, median, min, max });
+            renderChart(labels, values);
+        }
+
+        function showStats({ n, sum, mean, median, min, max }) {
+            const t = translations[currentLang];
+            statsContainer.innerHTML = `
+                <div class="stat-item">${t.countLabel}: ${n}</div>
+                <div class="stat-item">${t.sumLabel}: ${sum.toFixed(2)}</div>
+                <div class="stat-item">${t.meanLabel}: ${mean.toFixed(2)}</div>
+                <div class="stat-item">${t.medianLabel}: ${median.toFixed(2)}</div>
+                <div class="stat-item">${t.minLabel}: ${min}</div>
+                <div class="stat-item">${t.maxLabel}: ${max}</div>
+            `;
+            analysisOutput.style.display = 'block';
+        }
+
+        function renderChart(labels, values) {
+            const ctx = document.getElementById('vizChart').getContext('2d');
+            if (chartInstance) chartInstance.destroy();
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: translations[currentLang].valuesLabel || 'Values',
+                        data: values,
+                        backgroundColor: '#0984e3',
+                        borderColor: '#0652DD',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        title: { display: true, text: translations[currentLang].chartTitle || 'Data Visualization' }
+                    },
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        /* ========== AUTH MODAL ========== */
+        const modal = document.getElementById('authModal');
+        const closeModalBtn = document.getElementById('closeModal');
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+
+        document.getElementById('showRegister').addEventListener('click', () => {
+            loginForm.style.display = 'none';
+            registerForm.style.display = 'block';
+        });
+        document.getElementById('showLogin').addEventListener('click', () => {
+            registerForm.style.display = 'none';
+            loginForm.style.display = 'block';
+        });
+
+        closeModalBtn.addEventListener('click', () => modal.style.display = 'none');
+        window.addEventListener('click', (e) => {
+            if (e.target === modal) modal.style.display = 'none';
+        });
+
+        document.getElementById('loginSubmit').addEventListener('click', () => {
+            const username = document.getElementById('loginUsername').value.trim();
+            const password = document.getElementById('loginPassword').value;
+            if (!username || !password) return alert('Please fill all fields');
+            if (login(username, password)) {
+                modal.style.display = 'none';
+                document.getElementById('loginUsername').value = '';
+                document.getElementById('loginPassword').value = '';
+            } else {
+                alert(translations[currentLang].loginFailed || 'Invalid credentials');
+            }
+        });
+
+        document.getElementById('registerSubmit').addEventListener('click', () => {
+            const username = document.getElementById('regUsername').value.trim();
+            const password = document.getElementById('regPassword').value;
+            if (!username || !password) return alert('Please fill all fields');
+            if (register(username, password)) {
+                modal.style.display = 'none';
+                document.getElementById('regUsername').value = '';
+                document.getElementById('regPassword').value = '';
+            }
+        });
+
+        /* ========== SECTION ANIMATIONS ========== */
+        const sectionObserver = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                }
+            });
+        }, { threshold: 0.15 });
+
+        document.querySelectorAll('section').forEach(sec => sectionObserver.observe(sec));
+
+        /* ========== INITIALIZATION ========== */
+        window.addEventListener('load', async () => {
+            await initDatabase();
+            updateAuthUI();
+            // If already logged in, preload datasets
+            if (currentUser) loadUserDatasets();
+        });
+    </script>
+</body>
+</html>
